@@ -1,0 +1,1141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Desktop Collapse</title>
+<style>
+  :root{
+    --bg-desktop:#3a6ea5;
+    --chrome-grey:#c3c3c3;
+    --chrome-grey-dark:#7b7b7b;
+    --chrome-grey-light:#f0f0f0;
+    --chrome-shadow:#4a4a4a;
+    --accent:#0a246a;
+    --accent-light:#a6caf0;
+    --text:#101010;
+    --amber:#ffb000;
+    --crt-green:#3cff6e;
+    --error-red:#c00000;
+  }
+  *{box-sizing:border-box; -webkit-user-select:none; user-select:none;}
+  html,body{
+    margin:0; padding:0; width:100%; height:100%; overflow:hidden;
+    background:#000;
+    font-family:'Courier New', Courier, monospace;
+    color:var(--text);
+  }
+  #app{position:relative; width:100vw; height:100vh; overflow:hidden;}
+
+  /* ---------- BOOT SCREEN ---------- */
+  #boot{
+    position:absolute; inset:0; background:#000; color:var(--crt-green);
+    font-family:'Courier New',monospace; font-size:14px; line-height:1.5;
+    padding:24px; z-index:100; white-space:pre-wrap;
+    display:flex; flex-direction:column; justify-content:flex-start;
+  }
+  #boot::after{
+    content:""; position:absolute; inset:0; pointer-events:none;
+    background:repeating-linear-gradient(0deg, rgba(0,0,0,0.15) 0px, rgba(0,0,0,0.15) 1px, transparent 1px, transparent 3px);
+  }
+  #bootText{white-space:pre-wrap;}
+  #bootBarWrap{margin-top:18px; border:1px solid var(--crt-green); width:280px; height:14px; padding:1px;}
+  #bootBar{height:100%; width:0%; background:var(--crt-green);}
+  .blink{animation:blink 1s steps(1) infinite;}
+  @keyframes blink{50%{opacity:0;}}
+
+  /* ---------- DESKTOP ---------- */
+  #desktop{
+    position:absolute; inset:0; background:var(--bg-desktop);
+    background-image:
+      radial-gradient(circle at 20% 30%, rgba(255,255,255,0.05) 0, transparent 40%);
+    display:none;
+  }
+  #playfield{position:absolute; inset:0; top:0; bottom:34px; overflow:hidden;}
+  #canvas{position:absolute; inset:0; width:100%; height:100%; display:block;}
+
+  /* desktop icons decoration (non-interactive, flavor) */
+  .deco-icon{
+    position:absolute; top:14px; width:64px; text-align:center; color:#fff;
+    font-size:10px; text-shadow:1px 1px 1px #000; pointer-events:none; opacity:.55;
+  }
+  .deco-icon div.glyph{
+    width:32px; height:28px; margin:0 auto 4px; background:var(--chrome-grey);
+    border:2px outset var(--chrome-grey-light);
+  }
+
+  /* ---------- TASKBAR ---------- */
+  #taskbar{
+    position:absolute; left:0; right:0; bottom:0; height:34px;
+    background:var(--chrome-grey); border-top:2px solid var(--chrome-grey-light);
+    display:none; align-items:center; padding:0 4px; gap:4px; z-index:50;
+  }
+  .tbtn{
+    background:var(--chrome-grey); border:2px outset var(--chrome-grey-light);
+    font-family:inherit; font-size:12px; padding:4px 10px; cursor:pointer;
+    color:var(--text);
+  }
+  .tbtn:active{border-style:inset;}
+  .tbtn.active-mode{border-style:inset; background:var(--accent-light);}
+  #clock{
+    margin-left:auto; border:1px inset var(--chrome-grey-dark);
+    padding:4px 10px; font-size:12px; background:var(--chrome-grey-light);
+  }
+  #startBtn{font-weight:bold;}
+
+  /* ---------- HUD (top status strip) ---------- */
+  #hud{
+    position:absolute; top:0; left:0; right:0; height:30px;
+    background:var(--chrome-grey); border-bottom:2px solid var(--chrome-shadow);
+    display:none; align-items:center; padding:0 10px; font-size:12px; gap:16px;
+    z-index:40;
+  }
+  #hud .stat{display:flex; align-items:center; gap:5px;}
+  #hud .dot{width:8px;height:8px;border-radius:50%;background:#888;}
+  #hud .dot.on{background:var(--crt-green); box-shadow:0 0 6px var(--crt-green);}
+  #missionBar{
+    position:absolute; top:30px; left:0; right:0; z-index:39;
+    background:var(--chrome-grey-light); border-bottom:1px solid var(--chrome-shadow);
+    padding:6px 10px 8px; font-size:12px; display:none; max-height:40vh; overflow-y:auto;
+  }
+  #missionTitle{font-weight:bold;}
+  #missionSteps{margin:6px 0 0; padding-left:18px;}
+  #missionSteps li{margin-bottom:3px; line-height:1.4;}
+  #missionSteps.hidden{display:none;}
+  #toggleStepsBtn{
+    background:var(--chrome-grey); border:1px outset var(--chrome-grey-light);
+    font-size:10px; padding:1px 6px; margin-left:8px; cursor:pointer; font-family:inherit;
+  }
+
+  /* ---------- WIN/FAIL/DIALOGS ---------- */
+  .win95box{
+    position:absolute; background:var(--chrome-grey); border:2px outset var(--chrome-grey-light);
+    box-shadow:3px 3px 0 rgba(0,0,0,0.4); padding:0; z-index:200;
+  }
+  .win95box .titlebar{
+    background:linear-gradient(90deg, var(--accent), #3a6ea5);
+    color:#fff; font-size:12px; font-weight:bold; padding:4px 8px;
+    display:flex; justify-content:space-between; align-items:center;
+  }
+  .win95box .titlebar .x{
+    background:var(--chrome-grey); border:1px outset var(--chrome-grey-light);
+    width:16px; height:14px; font-size:10px; line-height:12px; text-align:center; cursor:pointer;
+  }
+  .win95box .body{padding:16px; font-size:13px; text-align:center;}
+  .win95box .body button{
+    margin-top:12px; background:var(--chrome-grey); border:2px outset var(--chrome-grey-light);
+    padding:5px 16px; font-family:inherit; font-size:12px; cursor:pointer;
+  }
+  .win95box .body button:active{border-style:inset;}
+
+  #centerModal{
+    position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+    z-index:150; background:rgba(0,0,0,0.25);
+  }
+  #centerModal .win95box{position:static; width:300px;}
+
+  #levelSelectGrid{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px;}
+  .levelCard{
+    border:2px outset var(--chrome-grey-light); background:var(--chrome-grey);
+    padding:8px; cursor:pointer; text-align:left; font-size:11px;
+  }
+  .levelCard:active{border-style:inset;}
+  .levelCard b{display:block; font-size:12px; margin-bottom:2px;}
+
+  #scanlines{
+    position:absolute; inset:0; pointer-events:none; z-index:9999;
+    background:repeating-linear-gradient(0deg, rgba(0,0,0,0.05) 0px, rgba(0,0,0,0.05) 1px, transparent 2px, transparent 3px);
+    mix-blend-mode:multiply; opacity:.5;
+  }
+
+  #helpText{
+    position:absolute; bottom:38px; left:8px; z-index:41; font-size:10.5px;
+    color:#fff; text-shadow:1px 1px 2px #000; background:rgba(0,0,0,0.45);
+    padding:6px 8px; border-radius:2px; max-width:260px; display:block; line-height:1.5;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- BOOT -->
+  <div id="boot">
+    <div id="bootText"></div>
+    <div id="bootBarWrap"><div id="bootBar"></div></div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="stat">MODE: <span id="hudMode">SANDBOX</span></div>
+    <div class="stat"><span class="dot" id="bubbleDot"></span> ANTIGRAVITY</div>
+    <div class="stat" id="hudScoreWrap">STABILITY: <span id="hudScore">0.0s</span></div>
+    <div class="stat" id="hudObjWrap">OBJECTS: <span id="hudObjCount">0</span>/<span id="hudObjMax">40</span></div>
+  </div>
+  <div id="missionBar">
+    <span id="missionTitle">Sandbox</span> — <span id="missionDesc">Survive the chaos.</span>
+    <button id="toggleStepsBtn">hide steps</button>
+    <ol id="missionSteps"></ol>
+  </div>
+
+  <!-- DESKTOP / GAME -->
+  <div id="desktop">
+    <div id="playfield">
+      <canvas id="canvas"></canvas>
+      <div class="deco-icon" style="left:14px;"><div class="glyph"></div>My Computer</div>
+      <div class="deco-icon" style="left:14px; top:100px;"><div class="glyph"></div>Recycle Bin</div>
+    </div>
+    <div id="helpText">
+      DRAG: grab &amp; throw &nbsp;|&nbsp; SPACE / RIGHT-CLICK (hold): antigravity field<br>
+      SHIFT+CLICK two objects: link them &nbsp;|&nbsp; DOUBLE-CLICK: spawn error window
+    </div>
+  </div>
+
+  <!-- TASKBAR -->
+  <div id="taskbar">
+    <button class="tbtn" id="startBtn">▦ Start</button>
+    <button class="tbtn" id="menuBtn">Menu</button>
+    <button class="tbtn" id="restartBtn">Reset ⟳</button>
+    <button class="tbtn" id="helpBtn">? Help</button>
+    <div id="clock">00:00:00</div>
+  </div>
+
+  <!-- CENTER MODAL (level select / win / lose) -->
+  <div id="centerModal">
+    <div class="win95box" id="modalBox">
+      <div class="titlebar"><span id="modalTitle">Desktop Collapse</span><span class="x" id="modalClose">×</span></div>
+      <div class="body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <div id="scanlines"></div>
+</div>
+
+<script>
+(() => {
+"use strict";
+
+/* ============================================================
+   BOOT SEQUENCE
+   ============================================================ */
+const bootLines = [
+"AMIBIOS (C) DESKTOP SYSTEMS  v4.02",
+"CPU: Cursor-Core @ 90MHz",
+"Memory Test: 640K OK",
+"Detecting Physics Engine........ OK",
+"Detecting Window Manager........ OK",
+"Detecting Gravity Driver........ OK",
+"Detecting Antigravity Driver.... OK",
+"",
+"Loading DESKTOP.SYS...",
+];
+const bootTextEl = document.getElementById('bootText');
+const bootBar = document.getElementById('bootBar');
+
+function typeBoot(cb){
+  let i=0, li=0, buf="";
+  function step(){
+    if(li>=bootLines.length){ cb(); return; }
+    const line = bootLines[li];
+    if(i<line.length){
+      buf += line[i]; i++;
+      bootTextEl.textContent = buf + "\n" + "";
+      setTimeout(step, 4);
+    } else {
+      buf += "\n"; li++; i=0;
+      setTimeout(step, 30);
+    }
+  }
+  step();
+}
+
+function runBoot(){
+  typeBoot(()=>{
+    let p=0;
+    const iv = setInterval(()=>{
+      p += 4 + Math.random()*10;
+      if(p>=100){ p=100; clearInterval(iv); setTimeout(finishBoot, 260); }
+      bootBar.style.width = p+"%";
+    }, 60);
+  });
+}
+function finishBoot(){
+  document.getElementById('boot').style.display='none';
+  document.getElementById('desktop').style.display='block';
+  document.getElementById('taskbar').style.display='flex';
+  document.getElementById('hud').style.display='flex';
+  document.getElementById('missionBar').style.display='block';
+  resizeCanvas();
+  openLevelSelect(true);
+}
+runBoot();
+
+/* ============================================================
+   CANVAS SETUP
+   ============================================================ */
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const playfield = document.getElementById('playfield');
+
+let W=800,H=500;
+function resizeCanvas(){
+  const rect = playfield.getBoundingClientRect();
+  W = canvas.width = rect.width;
+  H = canvas.height = rect.height;
+}
+window.addEventListener('resize', resizeCanvas);
+
+/* ============================================================
+   CONSTANTS
+   ============================================================ */
+const GRAVITY = 1250;        // px/s^2 (slightly gentler — easier to control falling objects)
+const ANTI_GRAVITY = -1150;  // px/s^2 (stronger lift — floats things up faster & more reliably)
+const AIR_DAMP = 0.999;
+const FLOOR_FRICTION = 0.86;
+const WALL_BOUNCE_DAMP = 0.55;
+const BUBBLE_RADIUS = 150;   // bigger field — easier to catch what you're aiming at
+const MAX_SPEED = 2600;
+const THROW_BOOST = 1.5;     // makes flicks feel punchier & easier to aim with
+const MAX_OBJECTS = 40;
+
+const TYPES = {
+  error:   {w:64, h:42, mass:0.35, rest:0.5,  label:"⚠ ERROR",  bg:"#ffe1e1", border:"#b00000", titlebar:"#c00000", spawnable:true, rotates:true},
+  folder:  {w:78, h:56, mass:1.0,  rest:0.12, label:"📁 folder", bg:"#ffe9a8", border:"#8a6d1d", titlebar:"#e0a800", spawnable:true, rotates:false},
+  modal:   {w:170,h:112,mass:4.2,  rest:0.06, label:"● Modal Window", bg:"#e4e4e4", border:"#555555", titlebar:"#0a246a", spawnable:true, rotates:false},
+  bar:     {w:150,h:26, mass:0.8,  rest:0.10, label:"Loading...", bg:"#cfe6ff", border:"#3a6ea5", titlebar:"#3a6ea5", spawnable:true, rotates:false},
+  icon:    {w:30, h:34, mass:0.12, rest:0.65, label:"🗎", bg:"#dff0ff", border:"#3a6ea5", titlebar:null, spawnable:true, rotates:true},
+  trash:   {w:74, h:86, mass:22,   rest:0.03, label:"🗑 Trash", bg:"#777777", border:"#333333", titlebar:"#333333", spawnable:false, rotates:false},
+  shard:   {w:22, h:18, mass:0.15, rest:0.4,  label:"", bg:"#e4e4e4", border:"#555555", titlebar:null, spawnable:false, rotates:true},
+  plat:    {w:0,h:0,mass:0,rest:0.1,label:"",bg:"#8a8a8a",border:"#4a4a4a",titlebar:null,spawnable:false, rotates:false}
+};
+
+// velocities below these are snapped to zero so resting objects don't jitter forever
+const REST_VX = 4, REST_VY = 6, REST_ANGVEL = 0.02;
+
+let objects = [];
+let links = [];       // {a,b,rest,broken}
+let nextId = 1;
+
+function spawnObj(type, x, y, opts={}){
+  if(objects.length >= MAX_OBJECTS) return null;
+  const t = TYPES[type];
+  const o = {
+    id: nextId++, type, x, y,
+    w: opts.w||t.w, h: opts.h||t.h,
+    vx: opts.vx||0, vy: opts.vy||0,
+    mass: opts.mass!==undefined?opts.mass:t.mass,
+    rest: t.rest, rotates: t.rotates, angle: 0, angVel: (t.rotates?(Math.random()-0.5)*1.2:0),
+    grounded:false,
+    grabbed:false, inBubble:false, isStatic: opts.isStatic||false,
+    hp: opts.hp!==undefined?opts.hp:1, hue: opts.hue||0,
+    oscillate: opts.oscillate||null, // {minX,maxX,speed}
+    createdAt: performance.now(),
+    label: t.label,
+    hint: opts.hint||null,
+  };
+  objects.push(o);
+  return o;
+}
+
+/* ============================================================
+   INPUT STATE
+   ============================================================ */
+const mouse = {x:0,y:0,down:false, history:[]};
+let dragTarget = null;
+let dragOffX=0, dragOffY=0;
+let bubbleActive = false;
+let linkPending = null; // object waiting for its shift-click partner
+
+function canvasPos(e){
+  const r = canvas.getBoundingClientRect();
+  const cx = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+  const cy = (e.touches ? e.touches[0].clientY : e.clientY) - r.top;
+  return {x:cx, y:cy};
+}
+
+function topObjectAt(x,y){
+  for(let i=objects.length-1;i>=0;i--){
+    const o = objects[i];
+    if(o.type==='plat') continue;
+    if(x>=o.x-o.w/2 && x<=o.x+o.w/2 && y>=o.y-o.h/2 && y<=o.y+o.h/2) return o;
+  }
+  return null;
+}
+
+canvas.addEventListener('contextmenu', e=>e.preventDefault());
+
+canvas.addEventListener('mousedown', e=>{
+  const p = canvasPos(e);
+  if(e.button===2){ bubbleActive = true; return; }
+  if(e.shiftKey){
+    const o = topObjectAt(p.x,p.y);
+    if(o){
+      if(linkPending && linkPending!==o){
+        links.push({a:linkPending.id, b:o.id, rest: dist(linkPending,o)*0.9, broken:false});
+        linkPending = null;
+      } else {
+        linkPending = o;
+      }
+    }
+    return;
+  }
+  const o = topObjectAt(p.x,p.y);
+  if(o && !o.isStatic){
+    dragTarget = o; o.grabbed = true;
+    dragOffX = p.x-o.x; dragOffY = p.y-o.y;
+    mouse.history = [{x:p.x,y:p.y,t:performance.now()}];
+  }
+});
+
+canvas.addEventListener('dblclick', e=>{
+  const p = canvasPos(e);
+  spawnObj('error', p.x, p.y, {vx:(Math.random()-0.5)*200, vy:-80, w:36+Math.random()*14, h:24+Math.random()*8});
+});
+
+window.addEventListener('mousemove', e=>{
+  const r = canvas.getBoundingClientRect();
+  mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top;
+  if(dragTarget){
+    dragTarget.x = mouse.x - dragOffX;
+    dragTarget.y = mouse.y - dragOffY;
+    mouse.history.push({x:mouse.x,y:mouse.y,t:performance.now()});
+    if(mouse.history.length>6) mouse.history.shift();
+  }
+});
+
+window.addEventListener('mouseup', e=>{
+  if(e.button===2){ bubbleActive = false; }
+  if(dragTarget){
+    let vx=0, vy=0;
+    if(mouse.history.length>=2){
+      const a = mouse.history[0], b = mouse.history[mouse.history.length-1];
+      const dt = Math.max(1,(b.t-a.t))/1000;
+      vx = (b.x-a.x)/dt*THROW_BOOST; vy = (b.y-a.y)/dt*THROW_BOOST;
+    }
+    dragTarget.vx = clamp(vx,-MAX_SPEED,MAX_SPEED);
+    dragTarget.vy = clamp(vy,-MAX_SPEED,MAX_SPEED);
+    dragTarget.grabbed = false;
+    dragTarget = null;
+  }
+});
+
+window.addEventListener('keydown', e=>{
+  if(e.code==='Space'){ bubbleActive = true; e.preventDefault(); }
+});
+window.addEventListener('keyup', e=>{
+  if(e.code==='Space'){ bubbleActive = false; }
+});
+
+/* touch support (simplified: drag only) */
+canvas.addEventListener('touchstart', e=>{
+  const p = canvasPos(e);
+  const o = topObjectAt(p.x,p.y);
+  if(o && !o.isStatic){
+    dragTarget=o; o.grabbed=true;
+    dragOffX=p.x-o.x; dragOffY=p.y-o.y;
+    mouse.history=[{x:p.x,y:p.y,t:performance.now()}];
+  }
+}, {passive:true});
+canvas.addEventListener('touchmove', e=>{
+  if(!dragTarget) return;
+  const p = canvasPos(e);
+  dragTarget.x = p.x-dragOffX; dragTarget.y = p.y-dragOffY;
+  mouse.x=p.x; mouse.y=p.y;
+  mouse.history.push({x:p.x,y:p.y,t:performance.now()});
+  if(mouse.history.length>6) mouse.history.shift();
+}, {passive:true});
+canvas.addEventListener('touchend', e=>{
+  if(dragTarget){
+    let vx=0,vy=0;
+    if(mouse.history.length>=2){
+      const a=mouse.history[0], b=mouse.history[mouse.history.length-1];
+      const dt = Math.max(1,(b.t-a.t))/1000;
+      vx=(b.x-a.x)/dt*THROW_BOOST; vy=(b.y-a.y)/dt*THROW_BOOST;
+    }
+    dragTarget.vx=clamp(vx,-MAX_SPEED,MAX_SPEED);
+    dragTarget.vy=clamp(vy,-MAX_SPEED,MAX_SPEED);
+    dragTarget.grabbed=false; dragTarget=null;
+  }
+});
+
+function clamp(v,lo,hi){return Math.max(lo,Math.min(hi,v));}
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
+
+/* ============================================================
+   PHYSICS STEP
+   ============================================================ */
+function step(dt){
+  dt = Math.min(dt, 1/30);
+
+  // oscillating objects (e.g. sliding trash can)
+  for(const o of objects){
+    if(o.oscillate && !o.grabbed){
+      o.oscillate.phase += dt*o.oscillate.speed;
+      o.x = o.oscillate.cx + Math.sin(o.oscillate.phase)*o.oscillate.range;
+    }
+  }
+
+  // reset grounded flag; it gets set again this frame by collision resolution
+  for(const o of objects) o.grounded = false;
+
+  // gravity / bubble
+  for(const o of objects){
+    if(o.grabbed || o.isStatic) { o.inBubble=false; continue; }
+    const d = bubbleActive ? Math.hypot(o.x-mouse.x, o.y-mouse.y) : Infinity;
+    o.inBubble = bubbleActive && d < BUBBLE_RADIUS;
+    if(o.inBubble){
+      o.vy += ANTI_GRAVITY * dt * (1 - d/BUBBLE_RADIUS*0.3);
+      // horizontal steering: gently pull the floating object toward the cursor
+      // so it actually follows the bubble when you move the mouse, instead of
+      // just rising straight up and getting left behind.
+      const toX = mouse.x - o.x;
+      const desiredVX = clamp(toX*4.5, -420, 420);
+      o.vx += (desiredVX - o.vx) * Math.min(1, 7*dt);
+    } else {
+      o.vy += GRAVITY * dt;
+    }
+    o.vx *= AIR_DAMP;
+    o.vy *= AIR_DAMP;
+    o.x += o.vx*dt;
+    o.y += o.vy*dt;
+
+    // rotation: only "tumbly" objects (error/icon/shard) ever rotate, and only
+    // while genuinely airborne/fast. Flat objects (folder/modal/bar/trash) never rotate,
+    // which is what keeps stacks from toppling over.
+    if(o.rotates){
+      const speed = Math.hypot(o.vx,o.vy);
+      if(o.grounded===false && speed>40){
+        o.angle += o.angVel*dt;
+      }
+      // always ease back toward level (0) — like a spring returning it upright
+      o.angVel += -o.angle*10*dt;
+      o.angVel *= 0.9;
+      if(Math.abs(o.angVel)<REST_ANGVEL) o.angVel=0;
+    }
+  }
+
+  // links (spring constraint)
+  for(const l of links){
+    if(l.broken) continue;
+    const a = objects.find(o=>o.id===l.a), b = objects.find(o=>o.id===l.b);
+    if(!a||!b){ l.broken=true; continue; }
+    const dx=b.x-a.x, dy=b.y-a.y;
+    const d = Math.hypot(dx,dy)||0.001;
+    const diff = (d - l.rest)/d;
+    const k = 6.5;
+    const ax = dx*diff*k*dt, ay = dy*diff*k*dt;
+    const totalMass = a.mass+b.mass;
+    if(!a.grabbed && !a.isStatic){ a.vx += ax*(b.mass/totalMass); a.vy += ay*(b.mass/totalMass); }
+    if(!b.grabbed && !b.isStatic){ b.vx -= ax*(a.mass/totalMass); b.vy -= ay*(a.mass/totalMass); }
+    if(d > l.rest*2.6) l.broken = true; // snaps under too much stretch
+  }
+  links = links.filter(l=>!l.broken);
+
+  // world bounds + floor/wall collision
+  for(const o of objects){
+    if(o.isStatic) continue;
+    const hw=o.w/2, hh=o.h/2;
+    // floor
+    if(o.y+hh > H){
+      o.y = H-hh;
+      if(o.vy>0) o.vy = (Math.abs(o.vy)<80) ? 0 : -o.vy*o.rest;
+      o.vx *= FLOOR_FRICTION;
+      if(Math.abs(o.vy)<REST_VY) o.vy=0;
+      if(Math.abs(o.vx)<REST_VX) o.vx=0;
+      o.grounded = true;
+      if(o.rotates) o.angle *= 0.85; // settle flat on landing
+    }
+    // ceiling
+    if(o.y-hh < 0){
+      o.y = hh;
+      if(o.vy<0) o.vy = -o.vy*o.rest;
+    }
+    // walls
+    if(o.x-hw < 0){ o.x=hw; o.vx = -o.vx*WALL_BOUNCE_DAMP; if(Math.abs(o.vx)<REST_VX) o.vx=0; }
+    if(o.x+hw > W){ o.x=W-hw; o.vx = -o.vx*WALL_BOUNCE_DAMP; if(Math.abs(o.vx)<REST_VX) o.vx=0; }
+  }
+
+  // static platforms act as floors
+  for(const o of objects){
+    if(o.isStatic || o.type==='plat') continue;
+    for(const p of objects){
+      if(p.type!=='plat') continue;
+      resolvePlatform(o,p);
+    }
+  }
+
+  // object-object collision (simple AABB push-apart)
+  // trash cans are excluded here — they're a "hole" that eats things
+  // (see checkTrashEating), not a solid wall you bounce off of.
+  for(let i=0;i<objects.length;i++){
+    for(let j=i+1;j<objects.length;j++){
+      const a=objects[i], b=objects[j];
+      if(a.type==='plat'||b.type==='plat') continue;
+      if(a.type==='trash'||b.type==='trash') continue;
+      resolvePair(a,b);
+    }
+  }
+
+  checkTrashEating();
+  runLevelLogic(dt);
+}
+
+function resolvePlatform(o, p){
+  const hw=o.w/2, hh=o.h/2, phw=p.w/2, phh=p.h/2;
+  if(o.x+hw>p.x-phw && o.x-hw<p.x+phw && o.y+hh>p.y-phh && o.y-hh<p.y+phh){
+    const wasAbove = (o.y - o.vy/60) + hh <= p.y-phh+8;
+    if(o.vy>=0 && wasAbove){
+      // land on top, cleanly, no jitter
+      o.y = p.y-phh-hh;
+      o.vy = 0;
+      o.vx *= FLOOR_FRICTION;
+      if(Math.abs(o.vx)<REST_VX) o.vx=0;
+      o.grounded = true;
+      if(o.rotates) o.angle *= 0.85;
+    } else {
+      // side bump
+      if(o.x < p.x){ o.x = p.x-phw-hw; } else { o.x = p.x+phw+hw; }
+      o.vx *= -0.25;
+      if(Math.abs(o.vx)<REST_VX) o.vx=0;
+    }
+  }
+}
+
+function resolvePair(a,b){
+  if(a.grabbed && b.grabbed) return;
+  const ahw=a.w/2, ahh=a.h/2, bhw=b.w/2, bhh=b.h/2;
+  const dx = b.x-a.x, dy=b.y-a.y;
+  const overlapX = (ahw+bhw) - Math.abs(dx);
+  const overlapY = (ahh+bhh) - Math.abs(dy);
+  if(overlapX>0 && overlapY>0){
+    const totalMass = a.mass+b.mass;
+    const aMove = a.grabbed?0:(b.grabbed?1:b.mass/totalMass);
+    const bMove = b.grabbed?0:(a.grabbed?1:a.mass/totalMass);
+
+    // shatter check for high-impact hits on breakable modal (checked before we damp velocities)
+    const impactSpeed = Math.hypot(a.vx-b.vx, a.vy-b.vy);
+    if(impactSpeed > 650){ tryShatter(a, impactSpeed); tryShatter(b, impactSpeed); }
+
+    if(overlapX < overlapY){
+      // side-by-side push apart
+      const push = overlapX;
+      if(dx>0){ if(!a.isStatic)a.x -= push*aMove; if(!b.isStatic)b.x += push*bMove; }
+      else { if(!a.isStatic)a.x += push*aMove; if(!b.isStatic)b.x -= push*bMove; }
+      const rel = b.vx-a.vx;
+      if(!a.grabbed && !a.isStatic){ a.vx += rel*0.15; if(Math.abs(a.vx)<REST_VX) a.vx=0; }
+      if(!b.grabbed && !b.isStatic){ b.vx -= rel*0.15; if(Math.abs(b.vx)<REST_VX) b.vx=0; }
+    } else {
+      // stacked vertically — fully inelastic so the top box SETTLES instead of
+      // bouncing/jittering, and gets floor-style friction so it doesn't slide off
+      const push = overlapY;
+      if(dy>0){
+        // b is below a (a on top of b)
+        if(!a.isStatic){ a.y -= push*aMove; }
+        if(!b.isStatic){ b.y += push*bMove; }
+        if(!a.grabbed && !a.isStatic && a.vy>0){
+          a.vy = 0;
+          a.vx *= FLOOR_FRICTION; if(Math.abs(a.vx)<REST_VX) a.vx=0;
+          a.grounded = true;
+          if(a.rotates) a.angle *= 0.85;
+        }
+        if(!b.grabbed && !b.isStatic && b.vy<0) b.vy = 0;
+      } else {
+        // a is below b (b on top of a)
+        if(!a.isStatic){ a.y += push*aMove; }
+        if(!b.isStatic){ b.y -= push*bMove; }
+        if(!b.grabbed && !b.isStatic && b.vy>0){
+          b.vy = 0;
+          b.vx *= FLOOR_FRICTION; if(Math.abs(b.vx)<REST_VX) b.vx=0;
+          b.grounded = true;
+          if(b.rotates) b.angle *= 0.85;
+        }
+        if(!a.grabbed && !a.isStatic && a.vy<0) a.vy = 0;
+      }
+    }
+  }
+}
+
+function tryShatter(o, impact){
+  if(o.type!=='modal' || o.hp===undefined || o._shattered) return;
+  o.hp -= impact/650;
+  if(o.hp<=0){
+    o._shattered = true;
+    const idx = objects.indexOf(o);
+    if(idx>=0) objects.splice(idx,1);
+    for(let i=0;i<5;i++){
+      spawnObj('shard', o.x+(Math.random()-0.5)*40, o.y+(Math.random()-0.5)*30, {
+        vx:(Math.random()-0.5)*500, vy:-200-Math.random()*300
+      });
+    }
+    onModalShattered();
+  }
+}
+
+function checkTrashEating(){
+  const trash = objects.find(o=>o.type==='trash');
+  if(!trash) return;
+  for(let i=objects.length-1;i>=0;i--){
+    const o = objects[i];
+    if(o.type==='trash'||o.type==='plat'||o.grabbed) continue;
+    const dx=Math.abs(o.x-trash.x), dy=Math.abs(o.y-trash.y);
+    if(dx < (trash.w/2+o.w/2)*0.75 && dy < (trash.h/2+o.h/2)*0.75){
+      objects.splice(i,1);
+      onObjectEaten(o);
+    }
+  }
+}
+
+/* ============================================================
+   RENDER
+   ============================================================ */
+function draw(){
+  ctx.clearRect(0,0,W,H);
+
+  // subtle desktop grid
+  ctx.save();
+  ctx.globalAlpha = 0.05;
+  ctx.strokeStyle = '#fff';
+  for(let x=0;x<W;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+  ctx.restore();
+
+  // links
+  ctx.lineWidth = 3;
+  for(const l of links){
+    const a = objects.find(o=>o.id===l.a), b=objects.find(o=>o.id===l.b);
+    if(!a||!b) continue;
+    ctx.strokeStyle = '#2b2b2b';
+    ctx.setLineDash([6,4]);
+    ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  if(linkPending){
+    ctx.strokeStyle = '#ffb000';
+    ctx.setLineDash([4,4]);
+    ctx.beginPath(); ctx.moveTo(linkPending.x,linkPending.y); ctx.lineTo(mouse.x,mouse.y); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // platforms
+  for(const o of objects){
+    if(o.type!=='plat') continue;
+    ctx.fillStyle = TYPES.plat.bg;
+    ctx.fillRect(o.x-o.w/2, o.y-o.h/2, o.w, o.h);
+    ctx.strokeStyle = TYPES.plat.border;
+    ctx.strokeRect(o.x-o.w/2, o.y-o.h/2, o.w, o.h);
+  }
+
+  // antigravity bubble
+  if(bubbleActive){
+    const grd = ctx.createRadialGradient(mouse.x,mouse.y,4,mouse.x,mouse.y,BUBBLE_RADIUS);
+    grd.addColorStop(0,'rgba(160,220,255,0.28)');
+    grd.addColorStop(1,'rgba(160,220,255,0.0)');
+    ctx.fillStyle = grd;
+    ctx.beginPath(); ctx.arc(mouse.x,mouse.y,BUBBLE_RADIUS,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle = 'rgba(200,240,255,0.6)';
+    ctx.setLineDash([5,5]);
+    ctx.beginPath(); ctx.arc(mouse.x,mouse.y,BUBBLE_RADIUS,0,Math.PI*2); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // objects
+  for(const o of objects){
+    if(o.type==='plat') continue;
+    drawObject(o);
+  }
+
+  // floating hint labels (drawn last, on top, unrotated, gently bobbing)
+  for(const o of objects){
+    if(!o.hint) continue;
+    const bob = Math.sin(performance.now()/400 + o.id)*4;
+    const ty = o.y - o.h/2 - 16 + bob;
+    ctx.font = 'bold 11px monospace';
+    ctx.textAlign = 'center';
+    const textW = ctx.measureText(o.hint).width;
+    ctx.fillStyle = 'rgba(10,36,106,0.88)';
+    ctx.fillRect(o.x-textW/2-7, ty-13, textW+14, 18);
+    ctx.strokeStyle = '#ffb000';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(o.x-textW/2-7, ty-13, textW+14, 18);
+    ctx.fillStyle = '#ffe08a';
+    ctx.fillText(o.hint, o.x, ty);
+  }
+}
+
+function drawObject(o){
+  const t = TYPES[o.type];
+  ctx.save();
+  ctx.translate(o.x,o.y);
+  ctx.rotate(clamp(o.angle,-0.6,0.6));
+  const hw=o.w/2, hh=o.h/2;
+
+  ctx.shadowColor='rgba(0,0,0,0.35)';
+  ctx.shadowBlur = o.inBubble?14:5;
+  ctx.shadowOffsetY = o.inBubble?0:4;
+
+  if(o.type==='shard'){
+    ctx.fillStyle = t.bg; ctx.strokeStyle=t.border; ctx.lineWidth=1.5;
+    ctx.beginPath();
+    ctx.moveTo(-hw,-hh); ctx.lineTo(hw,-hh*0.4); ctx.lineTo(hw*0.5,hh); ctx.lineTo(-hw*0.6,hh*0.6);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore(); return;
+  }
+
+  if(o.type==='icon'){
+    ctx.fillStyle = t.bg; ctx.strokeStyle=t.border; ctx.lineWidth=1.5;
+    ctx.fillRect(-hw,-hh,o.w,o.h*0.72);
+    ctx.strokeRect(-hw,-hh,o.w,o.h*0.72);
+    ctx.fillStyle='#fff'; ctx.font='9px monospace'; ctx.textAlign='center';
+    ctx.fillText('file', 0, hh*0.95);
+    ctx.restore(); return;
+  }
+
+  // generic window chrome
+  ctx.fillStyle = t.bg;
+  ctx.strokeStyle = t.border;
+  ctx.lineWidth = 2;
+  ctx.fillRect(-hw,-hh,o.w,o.h);
+  ctx.strokeRect(-hw,-hh,o.w,o.h);
+
+  if(t.titlebar){
+    const barH = Math.min(16,o.h*0.32);
+    ctx.fillStyle = t.titlebar;
+    ctx.fillRect(-hw,-hh,o.w,barH);
+    ctx.fillStyle = '#fff';
+    ctx.font = Math.max(8,Math.min(10,o.w/9))+'px monospace';
+    ctx.textAlign='left'; ctx.textBaseline='middle';
+    ctx.fillText(t.label, -hw+5, -hh+barH/2, o.w-24);
+    ctx.fillStyle='rgba(255,255,255,0.85)';
+    ctx.fillRect(hw-14,-hh+3,10,barH-6);
+    ctx.fillStyle='#000'; ctx.font='8px monospace'; ctx.textAlign='center';
+    ctx.fillText('×', hw-9, -hh+barH/2+1);
+
+    if(o.type==='bar'){
+      const pad=6, bw=o.w-pad*2, bh=6;
+      ctx.strokeStyle = t.border;
+      ctx.strokeRect(-hw+pad, hh-bh-6, bw, bh);
+      const prog = (Math.sin(performance.now()/500 + o.id)*0.5+0.5);
+      ctx.fillStyle = '#3a6ea5';
+      ctx.fillRect(-hw+pad, hh-bh-6, bw*prog, bh);
+    } else if(o.type==='error'){
+      ctx.fillStyle='#b00000'; ctx.font='16px monospace'; ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText('⚠', 0, hh*0.15);
+    } else if(o.type==='modal'){
+      ctx.strokeStyle='rgba(0,0,0,0.15)';
+      ctx.beginPath(); ctx.moveTo(-hw+8,0); ctx.lineTo(hw-8,0); ctx.stroke();
+      if(o.hp!==undefined){
+        ctx.fillStyle='rgba(0,0,0,0.5)'; ctx.font='9px monospace'; ctx.textAlign='center';
+        ctx.fillText('INTEGRITY', 0, 8);
+        ctx.strokeStyle='#555'; ctx.strokeRect(-30,14,60,6);
+        ctx.fillStyle='#c00000'; ctx.fillRect(-30,14,60*clamp(o.hp,0,1),6);
+      }
+    } else if(o.type==='trash'){
+      ctx.fillStyle='rgba(255,255,255,0.5)';
+      for(let i=-1;i<=1;i++){ ctx.fillRect(-hw+16+i*16, -hh+barH+8, 4, o.h-barH-16); }
+    }
+  }
+  ctx.restore();
+}
+
+/* ============================================================
+   LEVELS
+   ============================================================ */
+let currentLevel = null; // null => sandbox
+let levelState = {};
+let sandboxTime = 0;
+let sandboxSpawnTimer = 0;
+let gameActive = false;
+let animFrameId = null;
+
+const LEVELS = [
+  {
+    id:1, name:"The Stack", short:"Build a tower 220px tall.",
+    desc:"Two folders are already stacked for you. Just float the Modal up on top with Antigravity.",
+    steps:[
+      "The two folders are already stacked near the middle of the floor — nothing to do there.",
+      "Hold SPACE (or right-click) near the Modal Window to open the Antigravity bubble.",
+      "Move your mouse — the bubble follows it — to steer the floating Modal above the folder stack.",
+      "Release SPACE. The Modal drops down and lands on top.",
+      "Give it a second to stop wobbling — that's the win."
+    ],
+    setup(){
+      spawnObj('folder', W*0.5, H-100, {});
+      spawnObj('folder', W*0.5, H-158, {});
+      spawnObj('modal', W*0.2, H-70, {hint:"⬆ SPACE to float me onto the stack"});
+    },
+    check(){
+      const tallest = objects.filter(o=>o.type!=='plat').reduce((min,o)=>Math.min(min,o.y-o.h/2), H);
+      const height = H - tallest;
+      const allSlow = objects.every(o=>o.grabbed || (Math.abs(o.vx)<40 && Math.abs(o.vy)<40));
+      levelState.progress = clamp(height/220,0,1);
+      return height>=220 && allSlow;
+    }
+  },
+  {
+    id:2, name:"The Portal Toss", short:"Get the Error Dialog into the Trash Can.",
+    desc:"The trash can drifts slowly side to side. Float the dialog down into it — no aim required.",
+    steps:[
+      "Hold SPACE near the Error Dialog to lift it with Antigravity — no need to throw anything.",
+      "While it's floating, move your mouse (and the dialog with it) directly above the Trash Can.",
+      "Release SPACE. The dialog falls straight down and lands inside.",
+      "That's it — one clean drop wins the level."
+    ],
+    setup(){
+      const trash = spawnObj('trash', W*0.5, H-43, {isStatic:false, mass:9999});
+      trash.oscillate = {cx:W*0.5, range:Math.min(140,W*0.2), speed:0.6, phase:0};
+      spawnObj('error', 70, 70, {hint:"⬆ SPACE, then drop me in the can"});
+    },
+    check(){ return levelState.eaten>=1; }
+  },
+  {
+    id:3, name:"The Bridge", short:"Get the Modal across a 180px gap.",
+    desc:"3 folders are already linked into a chain. Drag the chain over the gap, then float the Modal across.",
+    steps:[
+      "You'll see a short gap with 3 folders already chained together sitting nearby.",
+      "Drag the linked chain so it lies flat across the gap, like a rope bridge.",
+      "Hold SPACE near the Modal to float it up and over the gap.",
+      "Steer it (bubble follows your mouse) until it's above the right-hand platform.",
+      "Release SPACE to drop it onto the far side — that's the win."
+    ],
+    setup(){
+      const gap = Math.min(180, W*0.28);
+      const platW = (W-gap)/2 - 20;
+      spawnObj('plat', platW/2+10, H-30, {w:platW, h:60, isStatic:true, mass:0});
+      spawnObj('plat', W-platW/2-10, H-30, {w:platW, h:60, isStatic:true, mass:0});
+      levelState.gapLeft = platW+10;
+      levelState.gapRight = W-platW-10;
+      const f1 = spawnObj('folder', platW-40, H-140, {});
+      const f2 = spawnObj('folder', platW-40+70, H-140, {hint:"drag the chain across the gap"});
+      const f3 = spawnObj('folder', platW-40+140, H-140, {});
+      links.push({a:f1.id,b:f2.id,rest:dist(f1,f2), broken:false});
+      links.push({a:f2.id,b:f3.id,rest:dist(f2,f3), broken:false});
+      spawnObj('modal', platW-40, H-210, {hint:"⬆ SPACE to float me across"});
+    },
+    check(){
+      const modal = objects.find(o=>o.type==='modal');
+      if(!modal) return false;
+      const resting = Math.abs(modal.vy)<30;
+      return modal.x > levelState.gapRight+20 && resting;
+    }
+  },
+  {
+    id:4, name:"The Cascade", short:"Spread the 3-folder tower apart.",
+    desc:"A small, light stack — one good hit or a burst of Antigravity at the top will do it.",
+    steps:[
+      "There's a short stack of 3 folders on the floor and an Error Dialog nearby.",
+      "Grab the Error Dialog and flick it at the stack — even a moderate hit should knock it apart now.",
+      "Or hold SPACE right above the tower to float the top folders away from the bottom ones.",
+      "Once the folders end up spread apart instead of stacked, you've won."
+    ],
+    setup(){
+      levelState.baseY = H-40;
+      const cx = W*0.55;
+      for(let i=0;i<3;i++){
+        spawnObj('folder', cx, H-40-i*54, {});
+      }
+      levelState.startSpread = 0;
+      spawnObj('error', 60, 60, {hint:"throw me at the tower"});
+    },
+    check(){
+      const folders = objects.filter(o=>o.type==='folder');
+      if(folders.length<2) return true;
+      const xs = folders.map(f=>f.x);
+      const spread = Math.max(...xs)-Math.min(...xs);
+      levelState.progress = clamp(spread/110,0,1);
+      return spread > 110;
+    }
+  },
+  {
+    id:5, name:"The Shatter", short:"Break the Modal & bin 60% of the debris.",
+    desc:"One solid throw cracks it open now. Then just float the pieces into the trash.",
+    steps:[
+      "The corrupted Modal has an INTEGRITY bar — it just needs one good solid hit, not a perfect one.",
+      "Grab the folder, drag it back a good distance, then release with a fast flick straight at the Modal.",
+      "On impact it shatters into shards.",
+      "Hold SPACE near the shards to float them toward the Trash Can on the right, then release to drop them in.",
+      "Binning 60% of the shards clears the level — you don't need to catch every piece."
+    ],
+    setup(){
+      spawnObj('trash', W-70, H-43, {});
+      const boss = spawnObj('modal', W*0.45, H-130, {hp:0.72, hint:"hit me hard!"});
+      boss.mass = 5;
+      spawnObj('folder', 70, 70, {});
+      levelState.shardsTotal = 0;
+      levelState.shardsBinned = 0;
+    },
+    check(){
+      if(!levelState.shattered) return false;
+      const remaining = objects.filter(o=>o.type==='shard').length;
+      const binned = levelState.shardsTotal - remaining;
+      levelState.progress = levelState.shardsTotal? clamp(binned/levelState.shardsTotal,0,1) : 0;
+      return levelState.shardsTotal>0 && binned/levelState.shardsTotal >= 0.6;
+    }
+  }
+];
+
+function onObjectEaten(o){
+  levelState.eaten = (levelState.eaten||0)+1;
+  if(o.type==='shard') levelState.shardsBinnedNow = true;
+}
+function onModalShattered(){
+  levelState.shattered = true;
+  levelState.shardsTotal = objects.filter(o=>o.type==='shard').length;
+}
+
+function runLevelLogic(dt){
+  if(!gameActive) return;
+  if(currentLevel===null){
+    // sandbox
+    sandboxTime += dt;
+    sandboxSpawnTimer -= dt;
+    if(sandboxSpawnTimer<=0 && objects.length<MAX_OBJECTS){
+      sandboxSpawnTimer = 1.1 + Math.random()*1.4;
+      const pool = ['error','folder','modal','bar','icon'];
+      const type = pool[Math.floor(Math.random()*pool.length)];
+      spawnObj(type, 40+Math.random()*(W-80), -40, {vx:(Math.random()-0.5)*120});
+    }
+    const covered = coverageRatio();
+    document.getElementById('hudScore').textContent = sandboxTime.toFixed(1)+'s';
+    document.getElementById('hudObjCount').textContent = objects.filter(o=>o.type!=='plat').length;
+    if(covered > 0.8){
+      endGame(false, "SYSTEM CRASH", `The desktop overflowed. You survived <b>${sandboxTime.toFixed(1)}s</b>.`);
+    }
+  } else {
+    const lvl = LEVELS[currentLevel];
+    document.getElementById('hudScore').textContent = Math.round((levelState.progress||0)*100)+'%';
+    if(lvl.check()){
+      endGame(true, "LEVEL COMPLETE", `<b>${lvl.name}</b> solved!`);
+    }
+  }
+}
+
+function coverageRatio(){
+  let area=0;
+  for(const o of objects){ if(o.type!=='plat') area += o.w*o.h; }
+  return area/(W*H);
+}
+
+/* ============================================================
+   GAME LIFECYCLE
+   ============================================================ */
+let lastT = performance.now();
+function loop(t){
+  const dt = (t-lastT)/1000; lastT=t;
+  if(gameActive) step(dt);
+  draw();
+  document.getElementById('bubbleDot').classList.toggle('on', bubbleActive);
+  animFrameId = requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+function clearWorld(){
+  objects = []; links = []; linkPending=null; dragTarget=null; bubbleActive=false;
+  levelState = {}; sandboxTime=0; sandboxSpawnTimer=1;
+}
+
+const SANDBOX_TIPS = [
+  "Build a fortress wall of linked folders to corral falling objects before they hit the floor.",
+  "Hold SPACE to make a ceiling dam — float everything up and let it jam against the top.",
+  "Fling objects off the left/right sides to clear space instead of letting them pile up.",
+  "Accept the eventual collapse — the goal is just to outlast it."
+];
+
+function renderSteps(steps){
+  const ol = document.getElementById('missionSteps');
+  ol.innerHTML = steps.map(s=>`<li>${s}</li>`).join('');
+}
+
+function startSandbox(){
+  clearWorld(); currentLevel = null; gameActive = true;
+  document.getElementById('hudMode').textContent = 'SANDBOX';
+  document.getElementById('hudScoreWrap').style.display='flex';
+  document.getElementById('hudObjWrap').style.display='flex';
+  document.getElementById('missionTitle').textContent = 'Sandbox — Infinite Desktop';
+  document.getElementById('missionDesc').textContent = 'Windows fall from above. Keep the desktop under 80% coverage. Survive as long as you can.';
+  renderSteps(SANDBOX_TIPS);
+}
+
+function startLevel(idx){
+  clearWorld(); currentLevel = idx; gameActive = true;
+  const lvl = LEVELS[idx];
+  levelState.progress = 0;
+  lvl.setup();
+  document.getElementById('hudMode').textContent = 'LEVEL '+lvl.id;
+  document.getElementById('hudScoreWrap').style.display='flex';
+  document.getElementById('hudObjWrap').style.display='none';
+  document.getElementById('missionTitle').textContent = 'Level '+lvl.id+': '+lvl.name;
+  document.getElementById('missionDesc').textContent = lvl.desc;
+  renderSteps(lvl.steps||[]);
+}
+
+function endGame(won, title, html){
+  gameActive = false;
+  showModal(title, html + `<br><br>
+    <button id="mAgain">Try Again</button>
+    <button id="mMenu">Level Select</button>`);
+  document.getElementById('mAgain').onclick = ()=>{
+    hideModal();
+    if(currentLevel===null) startSandbox(); else startLevel(currentLevel);
+  };
+  document.getElementById('mMenu').onclick = ()=>{ hideModal(); openLevelSelect(false); };
+}
+
+/* ============================================================
+   UI: MODALS / MENUS
+   ============================================================ */
+const centerModal = document.getElementById('centerModal');
+const modalTitle = document.getElementById('modalTitle');
+const modalBody = document.getElementById('modalBody');
+document.getElementById('modalClose').onclick = ()=> hideModal();
+
+function showModal(title, bodyHTML){
+  modalTitle.textContent = title;
+  modalBody.innerHTML = bodyHTML;
+  centerModal.style.display='flex';
+}
+function hideModal(){ centerModal.style.display='none'; }
+
+function openLevelSelect(first){
+  gameActive = false;
+  let cards = LEVELS.map((l,i)=>`
+    <div class="levelCard" data-idx="${i}"><b>Lvl ${l.id} — ${l.name}</b>${l.short}</div>
+  `).join('');
+  cards += `<div class="levelCard" data-idx="sandbox"><b>∞ Sandbox</b>Infinite falling windows. Survive.</div>`;
+  showModal(first?"Desktop Collapse":"Level Select",
+    `<div style="text-align:left;font-size:12px;">System instability detected.<br>Please organize the desktop.</div>
+     <div id="levelSelectGrid">${cards}</div>`);
+  modalBody.querySelectorAll('.levelCard').forEach(el=>{
+    el.onclick = ()=>{
+      hideModal();
+      const idx = el.getAttribute('data-idx');
+      if(idx==='sandbox') startSandbox(); else startLevel(parseInt(idx,10));
+    };
+  });
+}
+
+document.getElementById('startBtn').onclick = ()=>{ gameActive=false; openLevelSelect(false); };
+document.getElementById('menuBtn').onclick = ()=>{ gameActive=false; openLevelSelect(false); };
+document.getElementById('restartBtn').onclick = ()=>{
+  if(currentLevel===null) startSandbox(); else startLevel(currentLevel);
+};
+let helpVisible=true;
+document.getElementById('helpBtn').onclick = ()=>{
+  helpVisible=!helpVisible;
+  document.getElementById('helpText').style.display = helpVisible?'block':'none';
+};
+
+document.getElementById('toggleStepsBtn').onclick = (e)=>{
+  const ol = document.getElementById('missionSteps');
+  const hidden = ol.classList.toggle('hidden');
+  e.target.textContent = hidden ? 'show steps' : 'hide steps';
+};
+
+/* clock */
+function tickClock(){
+  const d = new Date();
+  document.getElementById('clock').textContent = d.toLocaleTimeString();
+}
+setInterval(tickClock, 1000); tickClock();
+
+})();
+</script>
+</body>
+</html>
